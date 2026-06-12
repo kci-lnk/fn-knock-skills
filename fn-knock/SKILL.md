@@ -55,7 +55,9 @@ Load `references/product-model.md` when the user asks what fn-knock is, why it e
 - API calling patterns and verification loops: `references/api-workflows.md`.
 - Mutation confirmation and sensitive data handling: `references/safety.md`.
 
-## API Helper
+## API Helpers
+
+### Single-endpoint client
 
 The optional helper at `scripts/fn-knock-api.mjs` can fetch the spec and call local APIs:
 
@@ -64,8 +66,18 @@ node scripts/fn-knock-api.mjs spec
 node scripts/fn-knock-api.mjs tags
 node scripts/fn-knock-api.mjs paths
 node scripts/fn-knock-api.mjs find waf
+node scripts/fn-knock-api.mjs schema /api/admin/config/host_mappings   # inspect request body schema
 node scripts/fn-knock-api.mjs get /api/admin/health
 node scripts/fn-knock-api.mjs post /api/admin/system/time/check
+node scripts/fn-knock-api.mjs post-file /api/admin/config/host_mappings /tmp/body.json  # large body from file
+```
+
+### Full-system scan
+
+`scripts/fn-knock-scan.sh` — calls 15+ read-only endpoints in one shot, produces a concise status report:
+
+```bash
+bash scripts/fn-knock-scan.sh
 ```
 
 Override defaults with:

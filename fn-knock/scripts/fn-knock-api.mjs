@@ -37,11 +37,15 @@ const usage = () => {
   node scripts/fn-knock-api.mjs find <keyword>
   node scripts/fn-knock-api.mjs docs-list
   node scripts/fn-knock-api.mjs docs-find <keyword>
+  node scripts/fn-knock-api.mjs schema <path>          # show expected request body schema
   node scripts/fn-knock-api.mjs get <path-or-url>
   node scripts/fn-knock-api.mjs post <path-or-url> [json-body]
   node scripts/fn-knock-api.mjs put <path-or-url> [json-body]
   node scripts/fn-knock-api.mjs patch <path-or-url> [json-body]
-  node scripts/fn-knock-api.mjs delete <path-or-url> [json-body]`);
+  node scripts/fn-knock-api.mjs delete <path-or-url> [json-body]
+  node scripts/fn-knock-api.mjs post-file <path> <json-file>   # read body from file
+  node scripts/fn-knock-api.mjs put-file <path> <json-file>    # read body from file
+  node scripts/fn-knock-api.mjs patch-file <path> <json-file>  # read body from file`);
 };
 
 const isAbsoluteUrl = (value) => /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(value);
@@ -217,6 +221,56 @@ const listDocs = async () => {
   for (const file of files.sort()) console.log(relative(root, file));
 };
 
+const printSchema = async (path) => {
+  const spec = await readSpec();
+  const paths = spec && typeof spec === "object" ? spec.paths : undefined;
+  if (!paths || typeof paths !== "object") {
+    console.error("No paths in spec.");
+    process.exitCode = 1;
+    return;
+  }
+  // Find matching path item (exact or startsWith)
+  const exact = paths[path];
+  const candidates = exact ? [[path, exact]] : Object.entries(paths).filter(([k]) => k.startsWith(path));
+  if (candidates.length === 0) {
+    console.error(`No path matching "${path}" found in spec.`);
+    process.exitCode = 1;
+    return;
+  }
+  for (const [matchedPath, pathItem] of candidates) {
+    console.error(`Path: ${matchedPath}`);
+    for (const [method, op] of Object.entries(pathItem)) {
+      if (!OPENAPI_METHODS.has(method.toLowerCase())) continue;
+      console.log(`\n${method.toUpperCase()} ${matchedPath} — ${op.summary || op.operationId || ""}`);
+      if (op.description) console.log(`  Description: ${op.description}`);
+      const reqBody = op.requestBody;
+      if (!reqBody) { console.log("  Request body: none"); continue; }
+      const content = reqBody.content && reqBody.content["application/json"];
+      if (!content || !content.schema) { console.log("  Request body: (no JSON schema)"); continue; }
+      const schema = content.schema;
+      const required = Array.isArray(schema.required) ? schema.required : [];
+      const props = schema.properties || schema.items?.properties;
+      if (props) {
+        console.log(`  Required: ${required.length ? required.join(", ") : "(none)"}`);
+        for (const [k, v] of Object.entries(props)) {
+          const req = required.includes(k) ? " [required]" : "";
+          const type = v.type || (v.anyOf ? v.anyOf.map(x => x.type || x.const).join("|") : "?");
+          const desc = v.description ? ` — ${v.description}` : "";
+          console.log(`    ${k}: ${type}${req}${desc}`);
+        }
+      } else {
+        console.log(`  Body: ${JSON.stringify(schema, null, 4).slice(0, 500)}`);
+      }
+    }
+  }
+};
+
+const readJsonFile = async (filePath) => {
+  const text = await readFile(filePath, "utf8");
+  try { JSON.parse(text); return text; }
+  catch { throw new Error(`File "${filePath}" is not valid JSON.`); }
+};
+
 const findDocs = async (keyword) => {
   if (!keyword) throw new Error("docs-find requires a keyword.");
   const root = requireDocsDir();
@@ -292,6 +346,18 @@ const main = async () => {
   }
   if (command === "docs-find") {
     await findDocs(pathOrUrl);
+    return;
+  }
+  if (command === "schema") {
+    if (!pathOrUrl) throw new Error("schema requires a path (e.g. '/api/admin/config/host_mappings').");
+    await printSchema(pathOrUrl);
+    return;
+  }
+  if (command === "post-file" || command === "put-file" || command === "patch-file") {
+    if (!pathOrUrl || !bodyParts.length) throw new Error(command + " requires <path> <json-file>.");
+    const httpMethod = command.split("-")[0].toUpperCase();
+    const fileBody = await readJsonFile(bodyParts.join(" "));
+    await request(httpMethod, pathOrUrl, fileBody);
     return;
   }
 

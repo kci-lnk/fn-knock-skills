@@ -46,6 +46,40 @@ For config changes:
 
 Common write areas include run mode, gateway, captcha, auth credential settings, auto HTTPS, default route, host mappings, protocol mappings, subdomain mode, notification rules, DDNS, WAF, SSL, ACME, tunnels, and SSH security.
 
+### Host Mappings Write Pattern
+
+`POST /api/admin/config/host_mappings` — pitfalls discovered in the field:
+
+- **Body must be `{"mappings": [...]}`**, not a bare host-mapping object. Wrap the array in a `mappings` property.
+- **Do NOT include `favicon` in the request body** even though `GET /api/admin/config/host_mappings` returns it. The API rejects it with `"Property 'favicon' should not be provided"`.
+- **For large payloads** (base64 favicon can be 90K+), use the `post-file` subcommand instead of inline JSON:
+
+```bash
+node scripts/fn-knock-api.mjs get /api/admin/config/host_mappings > /tmp/current.json
+# edit /tmp/current.json, remove favicon, wrap in {"mappings": [...]}
+node scripts/fn-knock-api.mjs post-file /api/admin/config/host_mappings /tmp/mappings_update.json
+```
+
+### Quick Schema Inspection
+
+Before constructing a POST/PUT/PATCH body, inspect the expected fields with the `schema` subcommand:
+
+```bash
+node scripts/fn-knock-api.mjs schema /api/admin/config/host_mappings
+node scripts/fn-knock-api.mjs schema /api/admin/config/gateway
+node scripts/fn-knock-api.mjs schema /api/admin/acme
+```
+
+This reads the live OpenAPI spec and prints required/properties for the matching path's request body.
+
+### Gateway Host Response Pattern
+
+`POST /api/admin/config/gateway/host-response` — to enable/disable host-specific response:
+
+- **Body format:** `{"disabled_hosts": ["fnos.r.wxlnk.com"]}` — list the hosts to opt out of gateway host response.
+- Read current state first with `GET /api/admin/config/gateway/host-response`.
+- After update, verify `disabled_count` changed in the response.
+
 ## Common Diagnosis Patterns
 
 ### 7998 works but public access fails
